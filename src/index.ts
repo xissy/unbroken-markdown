@@ -191,14 +191,31 @@ const FENCED_CODE_PATTERN = /(`{3,}|~{3,})[\s\S]*?(?:\1|$)/g;
  */
 const INLINE_CODE_PATTERN = /(`+)[^`\n]+?\1(?!`)/g;
 
+// A trailing annotation can be moved outside emphasis, but the last of several
+// quoted or parenthesized parts belongs with the rest of the phrase.
+const ANNOTATED_EMPHASIS = /(?<!\*)(\*{1,2})(?!\s|\[)[^*]+["')]\1(?!\*)/g;
+
+function hasMultipleParts(span: string): boolean {
+  // A quoted phrase may contain parentheses. A description can itself be nested.
+  const parts = span.match(/"[^"]+"|(?<!\w)'[^']+'|\((?:[^()]|\([^()]*\))+\)/g);
+  return (parts?.length ?? 0) > 1;
+}
+
 /**
  * Replaces each match of `pattern` with a placeholder (\x00<tag><index>\x00)
  * and stores the original text in `store` for later restoration.
  * The placeholder contains no characters that transformation rules can match,
  * so masked segments pass through all rules untouched.
  */
-function maskSegments(text: string, pattern: RegExp, store: string[], tag: string): string {
+function maskSegments(
+  text: string,
+  pattern: RegExp,
+  store: string[],
+  tag: string,
+  accept?: (match: string) => boolean
+): string {
   return text.replace(pattern, (match) => {
+    if (accept && !accept(match)) return match;
     store.push(match);
     return `\x00${tag}${store.length - 1}\x00`;
   });
@@ -283,6 +300,9 @@ export function unbreak(markdown: string, options: UnbreakOptions = {}): string 
     result = result.replaceAll('\u201D', '"');
   }
 
+  const phrases: string[] = [];
+  result = maskSegments(result, ANNOTATED_EMPHASIS, phrases, 'EM', hasMultipleParts);
+
   // Simple approach: only convert **"text"** that comes after space or line start
   // This way "**text**" pattern is not converted
   result = result.replaceAll(/(^|\s)\*\*"([^"]+)"\*\*/g, '$1"**$2**"');
@@ -323,6 +343,8 @@ export function unbreak(markdown: string, options: UnbreakOptions = {}): string 
   for (const [pattern, replacement] of nonQuoteItalicRules) {
     result = result.replaceAll(pattern, replacement);
   }
+
+  result = restoreSegments(result, phrases, 'EM');
 
   // Fix CJK flanking breakage: trailing punctuation directly followed by a
   // letter/number prevents the closing delimiter from being right-flanking

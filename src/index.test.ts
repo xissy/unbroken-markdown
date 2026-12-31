@@ -3,6 +3,34 @@ import { describe, expect, test } from 'vitest';
 import { unbreak } from './index';
 
 describe('unbreak', () => {
+  test('preserves emphasis across multiple quoted or parenthesized segments', () => {
+    for (const input of [
+      '**"a" and "b"**',
+      '*"x" or "y"*',
+      "**'a' and 'b'**",
+      `*"a" and 'b'*`,
+      '**(a) and (b)**',
+      '*first (a) and (b)*',
+      '**(a) and (b)**suffix',
+      '**"a" and "b (details)"**',
+      '**"one" and (two)**',
+      '*(one) and "two"*',
+      '**(one) and (two) with "three (details)"**',
+    ]) {
+      expect(unbreak(input)).toBe(input);
+    }
+  });
+
+  test('keeps other formatting rules active outside a protected phrase', () => {
+    const input = '**"one" and (two)** and *term (note)* and `*code (example)*`';
+    expect(unbreak(input)).toBe('**"one" and (two)** and *term* (note) and `*code (example)*`');
+  });
+
+  test('still moves a single annotation after a contraction or around nested text', () => {
+    expect(unbreak(`**don't lose "this"**`)).toBe(`don't lose "**this**"`);
+    expect(unbreak('**text (more (details))**')).toBe('**text** (more (details))');
+  });
+
   test('should correctly format quotes outside of bold text', () => {
     const input = '**"Some text"**';
     const expected = '"**Some text**"';
